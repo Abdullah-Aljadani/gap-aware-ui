@@ -1,0 +1,962 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gap-Aware Handover simulator</title>
+<meta name="claude:search" content="An interactive simulator of a car crossing a cellular coverage gap between two towers on a highway. Two animated lanes compare today's standard handover procedure with a proposed Gap-Aware Handover scheme, with sliders for gap length, speed, timer T311 and map accuracy. The numbers come from the paper's Python simulation code, run in the browser or on a local Python server, and the code is shown on the page with a button that reproduces the paper's Table 1. Like a network simulation dashboard.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e0e0e);--ink:light-dark(#111111,#f2f2f2);--grey:light-dark(#6b6b6b,#a3a3a3);--line:light-dark(#dcdcdc,#2c2c2c);--soft:light-dark(#f3f3f3,#191919);--red:light-dark(#e4002b,#ff3b5c);--cov:light-dark(#ececec,#1f1f1f);--road:light-dark(#2b2b2b,#3a3a3a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Archivo,"Helvetica Neue",Arial,sans-serif;font-stretch:112%;font-weight:800;line-height:1.05;margin:0}
+.band{padding-block:clamp(24px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{border-top:10px solid var(--ink)}
+header .wrap{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+h1{font-size:clamp(32px,5vw,52px)}
+.lede{max-width:68ch;margin:0;color:var(--grey);font-size:17px}
+</style>
+<header class="band">
+  <div class="wrap">
+    <h1>Gap-Aware Handover simulator</h1>
+    <p class="lede">A car drives through a coverage gap between two towers. The top lane follows today's 3GPP procedure; the bottom lane uses Gap-Aware Handover. Change the gap and the timers, then press Play or drag the timeline.</p>
+  </div>
+</header>
+
+<style>
+#stage{padding-top:0}
+#stage .wrap{display:grid;grid-template-columns:minmax(0,1fr);gap:22px}
+.lanes{display:grid;grid-template-columns:minmax(0,1fr);gap:22px 32px}
+@media(min-width:900px){.lanes{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.lane{border-top:3px solid var(--ink);padding-top:12px}
+#laneA{border-color:var(--red)}
+.tag{display:inline-block;font-size:13px;font-weight:800;padding:2px 8px;margin-right:8px;vertical-align:3px;background:var(--ink);color:var(--bg)}
+#laneA .tag{background:var(--red);color:#fff}
+.player{position:sticky;top:0;z-index:5;background:var(--bg);display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:10px 14px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.player button{min-height:44px;padding:0 18px;border:2px solid var(--ink);background:var(--bg);font-weight:700;cursor:pointer}
+.player button.main{background:var(--ink);color:var(--bg);min-width:6.5em}
+.player .clock{white-space:nowrap}
+@media(max-width:560px){.player{grid-template-columns:auto auto minmax(0,1fr)}.player input{grid-column:1/-1;order:5}}
+.lh{display:grid;gap:2px}
+.lh h2{font-size:22px}
+.lh small{color:var(--grey);font-size:14px}
+.scene{display:block;width:100%;height:auto;margin:8px 0 6px}
+.state{font-weight:700;font-size:17px;padding:6px 10px;border-left:6px solid var(--ink);background:var(--soft)}
+.state.bad{border-color:var(--red);color:var(--red)}
+.state.wait{border-color:var(--grey)}
+.buf{display:grid;grid-template-columns:auto minmax(0,1fr) 4.5em;align-items:center;gap:10px;margin-top:8px;font-size:14px;color:var(--grey)}
+.bar{height:12px;background:var(--soft);border:1px solid var(--line)}
+.bar i{display:block;height:100%;background:var(--ink);width:0}
+.bar i.bad{background:var(--red)}
+.buf b{color:var(--ink);text-align:right}
+.log{list-style:none;margin:10px 0 0;padding:0;font-size:14px}
+.log li{display:grid;grid-template-columns:4.2em minmax(0,1fr);gap:8px;border-bottom:1px solid var(--line);padding:4px 6px 4px 0;transition:opacity .2s}
+.log li span{color:var(--grey);text-align:right}
+.log li.todo{opacity:.35}
+.log li.bad:not(.todo){color:var(--red)}
+.log li.now{font-weight:800;background:var(--soft)}
+.verdict{margin-top:10px;font-weight:800;font-size:17px;padding:8px 10px;border:2px solid var(--ink)}
+.verdict.bad{border-color:var(--red)}
+.verdict.wait{color:var(--grey);border-style:dashed;border-color:var(--line);font-weight:600}
+.verdict.bad{color:var(--red)}
+</style>
+<main class="band" id="stage">
+  <div class="wrap">
+    <section aria-label="Animated comparison">
+      <div class="player" role="group" aria-label="Playback">
+        <button class="main" id="play" type="button">Pause</button>
+        <button id="replay" type="button">Replay</button>
+        <input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Timeline">
+        <span class="clock">real time <b id="clock">0.0 s</b></span>
+      </div>
+      <div class="lanes">
+      <div class="lane" id="laneA">
+        <div class="lh"><h2><span class="tag">Before</span>Today: standard 3GPP</h2><small>RLF, T311, re-establishment</small></div>
+        <svg class="scene" id="svgA" viewBox="0 0 1000 200" role="img" aria-label="Car crossing a coverage gap with today's procedure"></svg>
+        <div class="state" id="stA">Connected, streaming</div>
+        <div class="buf"><span>Video buffer</span><div class="bar"><i id="bfA"></i></div><b id="bvA">15 s</b></div>
+        <ol class="log" id="logA"></ol>
+        <div class="verdict" id="vdA"></div>
+      </div>
+      <div class="lane" id="laneB">
+        <div class="lh"><h2><span class="tag">After</span>Gap-Aware Handover</h2><small>gap map, CHO to tower B, RRC_INACTIVE, prebuffer</small></div>
+        <svg class="scene" id="svgB" viewBox="0 0 1000 200" role="img" aria-label="Car crossing a coverage gap with Gap-Aware Handover"></svg>
+        <div class="state" id="stB">Connected, streaming</div>
+        <div class="buf"><span>Video buffer</span><div class="bar"><i id="bfB"></i></div><b id="bvB">15 s</b></div>
+        <ol class="log" id="logB"></ol>
+        <div class="verdict" id="vdB"></div>
+      </div>
+      </div>
+    </section>
+
+    <style>
+    aside{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:18px 32px;align-items:start;border-top:3px solid var(--ink);padding-top:14px}
+    aside h2{grid-column:1/-1;font-size:22px}
+    .play{display:flex;gap:10px;flex-wrap:wrap}
+    .play button,.presets button,.seg button{min-height:44px;padding:0 16px;border:2px solid var(--ink);background:var(--bg);font-weight:700;cursor:pointer}
+    .play button.main{background:var(--ink);color:var(--bg)}
+    .clock{font-size:15px;color:var(--grey)}
+    .clock b{color:var(--ink);font-size:20px}
+    .f label{display:flex;justify-content:space-between;gap:8px;font-weight:700}
+    .f output{font-weight:800}
+    .f p{margin:2px 0 0;font-size:14px;color:var(--grey)}
+    input[type=range]{width:100%;height:44px;accent-color:var(--red)}
+    select{width:100%;min-height:44px;font-size:16px;border:2px solid var(--ink);background:var(--bg);padding:0 8px}
+    .presets{display:flex;flex-wrap:wrap;gap:8px}
+    .presets button{padding:0 12px;font-weight:600;border-width:1px}
+    .tg{display:flex;gap:10px;align-items:center;min-height:44px;font-weight:600}
+    .tg input{width:22px;height:22px;accent-color:var(--red)}
+    fieldset{border:0;border-top:1px solid var(--line);margin:0;padding:12px 0 0;display:grid;gap:6px}
+    legend{font-weight:800;padding:0 6px 0 0}
+    </style>
+    <aside aria-label="Settings">
+      <h2>Settings</h2>
+      <div class="presets" aria-label="Presets">
+        <button type="button" data-l="0.1">Short gap 0.1 km</button>
+        <button type="button" data-l="1">Typical 1 km</button>
+        <button type="button" data-l="3">Long 3 km</button>
+      </div>
+      <div class="f">
+        <label for="gL">Gap length <output id="oL">1.0 km</output></label>
+        <input type="range" id="gL" min="0.1" max="5" step="0.1" value="1">
+      </div>
+      <div class="f">
+        <label for="gV">Speed <output id="oV">120 km/h</output></label>
+        <input type="range" id="gV" min="60" max="160" step="5" value="120">
+        <p id="pT">Time in the gap: 30 s</p>
+      </div>
+      <div class="f">
+        <label for="gT">T311 timer</label>
+        <select id="gT">
+          <option value="1">1 s</option><option value="3" selected>3 s</option><option value="5">5 s</option><option value="10">10 s</option><option value="15">15 s</option><option value="20">20 s</option><option value="30">30 s (maximum)</option>
+        </select>
+      </div>
+      <div class="f">
+        <label for="gM">Gap map accuracy <output id="oM">90%</output></label>
+        <input type="range" id="gM" min="50" max="100" step="5" value="90">
+      </div>
+      <fieldset>
+        <legend>What if (animation only)</legend>
+        <label class="tg"><input type="checkbox" id="wW"> Map predicts the wrong exit cell</label>
+        <label class="tg"><input type="checkbox" id="wS"> Car stops 60 s inside the gap</label>
+      </fieldset>
+    </aside>
+  </div>
+</main>
+
+<style>
+#results{background:var(--soft)}
+#results h2{font-size:clamp(26px,3.4vw,40px);max-width:30ch}
+.sub{color:var(--grey);margin:8px 0 22px;font-size:15px}
+.mets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:28px}
+.met h3{font-size:19px;margin-bottom:10px}
+.row{display:grid;grid-template-columns:8.6em minmax(0,1fr) 3.6em;gap:8px;align-items:center;font-size:14px;margin:6px 0}
+.row .t{height:18px;background:var(--bg);border:1px solid var(--line)}
+.row .t i{display:block;height:100%;background:var(--grey)}
+.row.d .t i{background:var(--ink)}
+.row.a .t i{background:var(--red)}
+.row b{text-align:right}
+.big{font-size:clamp(40px,6vw,64px);font-weight:800;font-stretch:112%;line-height:1}
+.eng{display:flex;gap:10px;align-items:flex-start;margin:14px 0 0;font-size:15px;font-weight:600;max-width:80ch}
+.eng i{flex:none;width:12px;height:12px;margin-top:5px;border-radius:50%;background:var(--grey)}
+.eng[data-s=py] i,.eng[data-s=local] i{background:#12a150}
+.eng[data-s=loading] i{animation:pulse 1s ease-in-out infinite alternate}
+.eng[data-s=fail] i{background:var(--red)}
+@keyframes pulse{to{opacity:.25}}
+</style>
+<section class="band" id="results">
+  <div class="wrap">
+    <h2 id="rTitle">Results</h2>
+    <p class="eng" id="eng" data-s="loading"><i></i><span id="engT">Loading Python in your browser. Meanwhile, a quick JavaScript preview is shown.</span></p>
+    <p class="sub" id="rSub">Each figure comes from 4,000 simulated crossings with random speeds, map errors, rejected reservations and stops.</p>
+    <div class="mets" id="mets"></div>
+  </div>
+</section>
+
+<style>
+#eqs h2{font-size:clamp(26px,3.4vw,40px);max-width:30ch}
+.eqg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:22px;margin-top:20px}
+.eq{border-top:3px solid var(--ink);padding-top:10px;display:grid;gap:8px;align-content:start}
+.eq h3{font-size:19px}
+.eq h3 small{font-weight:600;color:var(--grey);font-size:14px;margin-left:6px}
+.eq .f{font:15px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--soft);padding:8px 10px;white-space:pre-wrap;overflow-wrap:anywhere}
+.eq .n{font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--grey);white-space:pre-wrap}
+.eq .r{font-size:clamp(28px,3.4vw,38px);font-weight:800;font-stretch:112%;line-height:1}
+.eq .r small{font-size:15px;font-weight:600;color:var(--grey);margin-left:8px;font-stretch:100%}
+.eq .w{margin:0;font-size:15px}
+.eq .w b{font-weight:800}
+.eq .bad{color:var(--red)}
+.eq .in{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.eq .in label{display:grid;gap:2px;font-size:13px;font-weight:700}
+.eq .in input{min-height:40px;padding:4px 8px;border:1px solid var(--line);background:var(--bg);width:100%}
+.eq button{min-height:44px;padding:0 16px;border:2px solid var(--ink);background:var(--bg);font-weight:700;cursor:pointer;justify-self:start}
+.eq table{border-collapse:collapse;width:100%;font-size:14px}
+.eq td{padding:5px 6px;border-bottom:1px solid var(--line)}
+.eq td+td{text-align:right;white-space:nowrap}
+.eq tr.on td{font-weight:800}
+.eq tr.on.a td{color:var(--red)}
+</style>
+<section class="band" id="eqs">
+  <div class="wrap">
+    <h2>The six equations of the paper, with your settings</h2>
+    <p class="sub" style="margin-bottom:0">Equation 0 is from the course chapter (Section 3.1); equations 1 to 5 are Section 3.5. They use the average speed, without randomness. The simulation above repeats them for every random crossing, so Fast recovery there is close to equation 4 here.</p>
+    <div class="eqg">
+      <div class="eq">
+        <h3>0 · Gap length <small>from the course</small></h3>
+        <div class="f">GapLength = d_AB − R_A − R_B</div>
+        <div class="in">
+          <label>d_AB (km)<input type="number" id="eD" value="10" min="0" step="0.5"></label>
+          <label>R_A (km)<input type="number" id="eA" value="4.5" min="0" step="0.5"></label>
+          <label>R_B (km)<input type="number" id="eB" value="4.5" min="0" step="0.5"></label>
+        </div>
+        <div class="n" id="n0"></div>
+        <div class="r" id="r0"></div>
+        <button type="button" id="eUse">Use this gap length above</button>
+        <p class="w"><b>Why:</b> shows when a gap exists. If the two base stations are farther apart than their two coverage radii, part of the road has no cell.</p>
+      </div>
+      <div class="eq">
+        <h3>1 · Time in the gap</h3>
+        <div class="f">GapTime = GapLength / Speed</div>
+        <div class="n" id="n1"></div>
+        <div class="r" id="r1"></div>
+        <p class="w" id="w1"></p>
+      </div>
+      <div class="eq">
+        <h3>2 · Delay after leaving the gap</h3>
+        <div class="f">ReturnDelay = one of four values</div>
+        <table id="t2"></table>
+        <p class="w"><b>Why:</b> no scheme can remove the time in the gap; they differ only in this delay after it.</p>
+      </div>
+      <div class="eq">
+        <h3>3 · How long base station B holds the reservation</h3>
+        <div class="f">ReserveTime = GapLength / (Speed × (1 − SpeedMargin)) + ExtraMargin</div>
+        <div class="n" id="n3"></div>
+        <div class="r" id="r3"></div>
+        <p class="w"><b>Why:</b> too short and a slow car arrives after the reservation ends; too long and base station B wastes resources. SpeedMargin 0.15 and ExtraMargin 10 s cover a car that slows down.</p>
+      </div>
+      <div class="eq">
+        <h3>4 · Chance of the fast handover</h3>
+        <div class="f">FastChance = MapAccuracy × AcceptChance × P(GapTime ≤ ReserveTime)</div>
+        <div class="n" id="n4"></div>
+        <div class="r" id="r4"></div>
+        <p class="w"><b>Why:</b> all three must happen, so they multiply. When it fails, the phone still resumes from the inactive state, so the session is not lost.</p>
+      </div>
+      <div class="eq">
+        <h3>5 · Video to download before the gap</h3>
+        <div class="f">VideoBuffer = VideoRate × ReserveTime
+FillTime = (VideoBuffer − NormalBuffer) / (LinkRate − VideoRate)</div>
+        <div class="n" id="n5"></div>
+        <div class="r" id="r5"></div>
+        <p class="w" id="w5"></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+#curve h2{font-size:clamp(24px,3vw,34px)}
+.seg{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.seg button{border-width:1px;font-weight:600}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#chart{display:block;width:100%;height:340px}
+.key{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;font-weight:600;margin-bottom:6px}
+.key i{display:inline-block;width:26px;height:0;border-top:4px solid var(--ink);vertical-align:middle;margin-right:8px}
+.key .ka{border-color:var(--red)}.key .kc{border-top:3px dashed var(--grey)}
+</style>
+<section class="band" id="curve">
+  <div class="wrap">
+    <h2 id="cTitle">How the gap length changes the outcome</h2>
+    <div class="seg" role="group" aria-label="Chart measure">
+      <button type="button" data-m="loss" aria-pressed="true">Sessions lost</button>
+      <button type="button" data-m="stall" aria-pressed="false">Crossings with a video stall</button>
+      <button type="button" data-m="delay" aria-pressed="false">Delay after the gap</button>
+    </div>
+    <div class="key"><span><i class="ka"></i>Today (3GPP)</span><span><i class="kc"></i>Retention only</span><span><i class="kd"></i>Gap-Aware Handover</span></div>
+    <svg id="chart" role="img" aria-label="Outcome versus gap length for the three schemes"></svg>
+    <p class="sub" id="cNote" style="margin:8px 0 0"></p>
+  </div>
+</section>
+
+
+
+<script type="text/plain" id="src-sim">import json
+import numpy as np
+
+RNG = np.random.default_rng(2026)
+N = 20000
+T_HO = 0.050
+T_REEST = 0.050 + 2 * 0.100 + 0.160 + 0.010 + 0.029
+T_RESUME = T_REEST
+T_SETUP = 0.800
+T311 = 3.0
+RETENTION = 600.0
+V_MEAN, V_SD = 120.0, 10.0
+SPEED_JITTER = 0.05
+P_STOP = 0.03
+STOP_MIN, STOP_MAX = 30.0, 300.0
+P_MAP = 0.90
+P_ADM = 0.95
+DELTA = 0.15
+MARGIN = 10.0
+MEASURABLE_KM = 0.3
+P_PREP_SHORT = 0.8
+R_VIDEO, R_LINK, B0 = 5.0, 50.0, 15.0
+
+
+def crossing(L, n=N, p_map=P_MAP, margin=MARGIN, t311=T311, p_stop=P_STOP, delta=DELTA, v_mean=V_MEAN):
+    v_est = np.clip(RNG.normal(v_mean, V_SD, n), v_mean * 2 / 3, v_mean * 4 / 3)
+    v_act = v_est * (1 + RNG.normal(0, SPEED_JITTER, n))
+    t_gap = L / v_act * 3600.0
+    stop = RNG.random(n) < p_stop
+    t_gap = t_gap + stop * RNG.uniform(STOP_MIN, STOP_MAX, n)
+    a_ok = t_gap <= t311
+    a_rec = np.where(a_ok, T_REEST, T_SETUP)
+    a_drop = ~a_ok
+    prepared = (L <= MEASURABLE_KM) & (RNG.random(n) < P_PREP_SHORT)
+    b_rec = np.where(a_ok & prepared, T_HO, np.where(a_ok, T_REEST, T_SETUP))
+    c_ok = t_gap <= RETENTION
+    c_rec = np.where(c_ok, T_RESUME, T_SETUP)
+    t_res = L / (v_est * (1 - delta)) * 3600.0 + margin
+    map_ok = RNG.random(n) < p_map
+    adm_ok = RNG.random(n) < P_ADM
+    fast = map_ok & adm_ok & (t_gap <= t_res)
+    d_rec = np.where(fast, T_HO, np.where(c_ok, T_RESUME, T_SETUP))
+    held = np.where(adm_ok, np.where(fast, np.minimum(t_gap, t_res), t_res), 0.0)
+    b_pro = np.maximum(B0, t_res + T_HO)
+    fill_time = (b_pro - B0) * R_VIDEO / (R_LINK - R_VIDEO)
+    stall_a = np.maximum(0, t_gap + a_rec - B0)
+    stall_c = np.maximum(0, t_gap + c_rec - B0)
+    stall_d = np.maximum(0, t_gap + d_rec - b_pro)
+    return dict(
+        rec_A=a_rec.mean(), rec_B=b_rec.mean(), rec_C=c_rec.mean(), rec_D=d_rec.mean(),
+        drop_A=a_drop.mean(), drop_C=(~c_ok).mean(), drop_D=(~c_ok).mean(),
+        fast_D=fast.mean(), held_D=held.mean(),
+        stallp_A=(stall_a > 1).mean(), stallp_C=(stall_c > 1).mean(), stallp_D=(stall_d > 1).mean(),
+        med_t_gap=float(np.median(t_gap)),
+        prebuf_MB=((b_pro - B0) * R_VIDEO / 8).mean(), fill_s=fill_time.mean(),
+    )
+
+
+if __name__ == "__main__":
+    out = {"sweep_L": [], "sweep_map": [], "sweep_margin": [], "sweep_delta": []}
+    for L in [0.1, 0.2, 0.3, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0]:
+        r = crossing(L)
+        r["L"] = L
+        r["drop_A_t311_30"] = crossing(L, t311=30.0)["drop_A"]
+        out["sweep_L"].append(r)
+    for p in [0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 1.0]:
+        out["sweep_map"].append(dict(p_map=p, fast_D=crossing(1.0, p_map=p)["fast_D"]))
+    for m in [0, 5, 10, 20, 30, 60, 120]:
+        r = crossing(1.0, margin=m)
+        out["sweep_margin"].append(dict(margin=m, fast_D=r["fast_D"], held_D=r["held_D"]))
+    for d in [0.0, 0.05, 0.10, 0.15, 0.20, 0.30]:
+        out["sweep_delta"].append(dict(delta=d, fast_D=crossing(1.0, margin=0.0, delta=d)["fast_D"]))
+    with open("results.json", "w") as f:
+        json.dump(out, f, indent=1)
+</script>
+<script type="text/plain" id="src-ui">"""Gap-Aware Handover: user interface for the simulation code.
+
+Every number in the UI comes from crossing() in gap_sim.py (Appendix C of the paper).
+
+Two ways to use it:
+  1. On your computer (VS Code):   pip install numpy
+                                   python gap_aware_ui.py
+     A local server starts and the UI opens in your browser. Each slider move calls the
+     functions below on your own Python, and the terminal prints every run.
+  2. In the online simulator, the page loads this file and gap_sim.py into Python in the
+     browser (Pyodide) and calls the same functions.
+"""
+import json
+
+import numpy as np
+
+import gap_sim as g
+
+SEED = 2026
+GAPS = [round(0.1 + 0.2 * i, 1) for i in range(25)] + [5.0]   # 0.1 ... 4.9, 5.0 km
+
+
+def _fresh(seed=SEED):
+    """Restart the random generator, so the same settings always give the same numbers."""
+    g.RNG = np.random.default_rng(seed)
+
+
+def _pick(r):
+    """Keep the three schemes shown in the UI: A today (3GPP), C retention only, D Gap-Aware."""
+    return {
+        "loss": [float(r["drop_A"]), float(r["drop_C"]), float(r["drop_D"])],
+        "delay": [float(r["rec_A"]), float(r["rec_C"]), float(r["rec_D"])],
+        "stall": [float(r["stallp_A"]), float(r["stallp_C"]), float(r["stallp_D"])],
+        "fast": float(r["fast_D"]),
+        "held": float(r["held_D"]),
+        "prebuf_MB": float(r["prebuf_MB"]),
+        "fill_s": float(r["fill_s"]),
+        "med_t_gap": float(r["med_t_gap"]),
+    }
+
+
+def run(L, v=120.0, t311=3.0, p_map=0.9):
+    """One setting: gap length L (km), speed v (km/h), timer T311 (s), map accuracy p_map."""
+    _fresh()
+    return _pick(g.crossing(L, p_map=p_map, t311=t311, v_mean=v))
+
+
+def curve(v=120.0, t311=3.0, p_map=0.9):
+    """The same run for every gap length from 0.1 to 5 km (the chart in the UI)."""
+    out = []
+    for L in GAPS:
+        _fresh()
+        out.append(dict(L=L, **_pick(g.crossing(L, p_map=p_map, t311=t311, v_mean=v))))
+    return out
+
+
+def table1():
+    """Table 1 of the paper, exactly: same seed and same call order as gap_sim.py's main."""
+    _fresh()
+    for L in [0.1, 0.2, 0.3, 0.5, 0.75]:
+        g.crossing(L)
+        g.crossing(L, t311=30.0)
+    r = g.crossing(1.0)
+    return {k: float(v) for k, v in r.items()}
+
+
+def equations(L, v=120.0, t311=3.0, p_map=0.9, d_ab=10.0, r_a=4.5, r_b=4.5):
+    """The six equations of the paper with these settings, at the average speed (no randomness).
+
+    (0) GapLength   = d_AB - R_A - R_B                         Section 3.1 (course chapter)
+    (1) GapTime     = GapLength / Speed
+    (2) ReturnDelay = HandoverTime | ReconnectTime | ResumeTime | SetupTime
+    (3) ReserveTime = GapLength / (Speed * (1 - SpeedMargin)) + ExtraMargin
+    (4) FastChance  = MapAccuracy * AcceptChance * P(GapTime <= ReserveTime)
+    (5) VideoBuffer = VideoRate * ReserveTime
+        FillTime    = (VideoBuffer - NormalBuffer) / (LinkRate - VideoRate)
+    """
+    gap_length = max(0.0, d_ab - r_a - r_b)                                 # (0)
+    gap_time = L / v * 3600.0                                               # (1) seconds
+    delay_today = g.T_REEST if gap_time <= t311 else g.T_SETUP              # (2)
+    reserve = L / (v * (1 - g.DELTA)) * 3600.0 + g.MARGIN                    # (3) seconds
+    spare = reserve - gap_time            # a stop longer than this arrives too late
+    late = min(1.0, max(0.0, (g.STOP_MAX - max(spare, g.STOP_MIN)) / (g.STOP_MAX - g.STOP_MIN)))
+    in_time = 1.0 - g.P_STOP * late
+    fast = p_map * g.P_ADM * in_time                                        # (4)
+    buffer_mb = g.R_VIDEO * reserve                                         # (5) megabits
+    normal_mb = g.R_VIDEO * g.B0
+    fill = max(0.0, buffer_mb - normal_mb) / (g.R_LINK - g.R_VIDEO)
+    return {
+        "d_ab": d_ab, "r_a": r_a, "r_b": r_b, "gap_length": gap_length,
+        "L": L, "v": v, "t311": t311, "gap_time": gap_time,
+        "handover": g.T_HO, "reconnect": g.T_REEST, "resume": g.T_RESUME, "setup": g.T_SETUP,
+        "session_today": gap_time <= t311, "delay_today": delay_today,
+        "speed_margin": g.DELTA, "extra_margin": g.MARGIN, "reserve": reserve,
+        "p_map": p_map, "p_adm": g.P_ADM, "in_time": in_time, "fast": fast,
+        "video_rate": g.R_VIDEO, "link_rate": g.R_LINK, "normal_s": g.B0,
+        "buffer_mb": buffer_mb, "buffer_MB": buffer_mb / 8, "normal_mb": normal_mb, "fill": fill,
+        "stall_today": gap_time + delay_today > g.B0,
+        "stall_gap_aware": gap_time + g.T_HO > reserve,
+    }
+
+
+# ---------------------------------------------------------------- local server
+def _serve(port=8000):
+    import http.server
+    import pathlib
+    import urllib.parse
+    import webbrowser
+
+    import sys
+    import threading
+
+    here = pathlib.Path(__file__).resolve().parent
+    lock = threading.Lock()
+    calc = threading.Lock()   # one simulation at a time: they share gap_sim.RNG
+
+    def log(line):
+        with lock:
+            sys.stdout.write(line + "\n")
+            sys.stdout.flush()
+
+    def num(q, k, d):
+        return float(q[k][0]) if k in q else d
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def send(self, body, ctype):
+            data = body.encode("utf-8") if isinstance(body, str) else body
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            u = urllib.parse.urlparse(self.path)
+            q = urllib.parse.parse_qs(u.query)
+            L, v = num(q, "L", 1.0), num(q, "v", 120.0)
+            t311, p_map = num(q, "t311", 3.0), num(q, "p_map", 0.9)
+            if u.path in ("/", "/index.html"):
+                return self.send((here / "index.html").read_bytes(), "text/html; charset=utf-8")
+            if u.path == "/api/run":
+                with calc:
+                    r = run(L, v, t311, p_map)
+                log(f"  run    L={L:.1f} km  v={v:.0f} km/h  T311={t311:g} s  map={p_map:.0%}"
+                      f"  ->  lost: today {r['loss'][0]:.0%}, Gap-Aware {r['loss'][2]:.0%}"
+                      f" | delay: {r['delay'][0]:.2f} s -> {r['delay'][2]:.2f} s"
+                      f" | stalls: {r['stall'][0]:.0%} -> {r['stall'][2]:.1%}")
+                return self.send(json.dumps(r), "application/json")
+            if u.path == "/api/eq":
+                e = equations(L, v, t311, p_map, num(q, "d_ab", 10.0), num(q, "r_a", 4.5), num(q, "r_b", 4.5))
+                log(f"  eq     L={L:.1f} km  v={v:.0f} km/h  ->  GapTime {e['gap_time']:.1f} s,"
+                    f" ReserveTime {e['reserve']:.1f} s, FastChance {e['fast']:.1%},"
+                    f" VideoBuffer {e['buffer_MB']:.1f} MB filled in {e['fill']:.1f} s")
+                return self.send(json.dumps(e), "application/json")
+            if u.path == "/api/curve":
+                log(f"  curve  v={v:.0f} km/h  T311={t311:g} s  map={p_map:.0%}  ({len(GAPS)} gap lengths)")
+                with calc:
+                    c = curve(v, t311, p_map)
+                return self.send(json.dumps(c), "application/json")
+            if u.path == "/api/table1":
+                log("  table1 (paper, seed 2026)")
+                with calc:
+                    t = table1()
+                return self.send(json.dumps(t), "application/json")
+            if u.path == "/api/source":
+                f = q.get("f", ["gap_sim.py"])[0]
+                if f in ("gap_sim.py", "gap_aware_ui.py"):
+                    return self.send((here / f).read_text(encoding="utf-8"), "text/plain; charset=utf-8")
+            self.send_error(404)
+
+        def log_message(self, *args):
+            pass
+
+    for p in range(port, port + 20):
+        try:
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", p), Handler)
+            break
+        except OSError:
+            continue
+    else:
+        raise SystemExit("No free port between 8000 and 8019.")
+    url = f"http://127.0.0.1:{server.server_address[1]}/"
+    print(f"Gap-Aware Handover UI running at {url}")
+    print("Every number in the page is computed below by gap_sim.py. Press Ctrl+C to stop.\n")
+    webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopped.")
+
+
+if __name__ == "__main__":
+    _serve()
+</script>
+
+<style>
+footer{border-top:1px solid var(--line);color:var(--grey);font-size:14px}
+footer p{max-width:90ch;margin:0 0 8px}
+footer a{color:var(--ink)}
+</style>
+<footer class="band">
+  <div class="wrap">
+    <p>Model: the Monte Carlo simulation from the paper "Gap-Aware Handover: Bridging Known Coverage Gaps Between Cellular Towers" (Appendix C). The numbers are computed by that Python code; a JavaScript copy of the same model is used only while Python loads, or if it cannot load. Speed varies about 10 km/h around the chosen value and by 5% inside the gap; 3% of cars stop for 30 to 300 s; tower B admits 95% of reservations; speed allowance 15%, margin 10 s.</p>
+    <p>Timing values: handover 50 ms, re-establishment and resume 449 ms, full setup 800 ms, video 5 Mbps over a 50 Mbps link with a 15 s player buffer. The JavaScript preview can differ from the paper by about one percentage point because of random sampling.</p>
+    <p><a href="https://claude.ai/artifact/W8scAJjwMiXSgpLSYbScs9">Read the research paper</a></p>
+  </div>
+</footer>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const P = {vsd:10, jit:0.05, pstop:0.03, s0:30, s1:300, padm:0.95, dl:0.15, mg:10, tho:0.05, tre:0.449, tsu:0.8, ret:600, b0:15, r:5, R:50};
+const S = {L:1, v:120, t311:3, pmap:0.9, wrong:false, stop:false, m:'loss'};
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------- Monte Carlo ---------- */
+function rng(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function mc(L, n, seed){
+  const R = rng(seed);
+  const nrm = () => {const u = 1 - R(), w = R(); return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*w);};
+  const lo = S.v*2/3, hi = S.v*4/3;
+  let lA=0,lD=0,sA=0,sC=0,sD=0,dA=0,dC=0,dD=0,fast=0;
+  for(let i=0;i<n;i++){
+    const ve = Math.min(hi, Math.max(lo, S.v + P.vsd*nrm()));
+    const va = ve*(1 + P.jit*nrm());
+    let tg = L/va*3600;
+    if(R() < P.pstop) tg += P.s0 + (P.s1 - P.s0)*R();
+    const aok = tg <= S.t311, ra = aok ? P.tre : P.tsu;
+    if(!aok) lA++;
+    const cok = tg <= P.ret, rc = cok ? P.tre : P.tsu;
+    if(!cok) lD++;
+    const tres = L/(ve*(1 - P.dl))*3600 + P.mg;
+    const mapOk = R() < S.pmap, admOk = R() < P.padm;
+    const f = mapOk && admOk && tg <= tres;
+    const rd = f ? P.tho : rc;
+    if(f) fast++;
+    const bp = Math.max(P.b0, tres + P.tho);
+    if(tg + ra - P.b0 > 1) sA++;
+    if(tg + rc - P.b0 > 1) sC++;
+    if(tg + rd - bp > 1) sD++;
+    dA += ra; dC += rc; dD += rd;
+  }
+  return {loss:[lA/n, lD/n, lD/n], stall:[sA/n, sC/n, sD/n], delay:[dA/n, dC/n, dD/n], fast:fast/n};
+}
+
+/* ---------- scene ---------- */
+function scene(k){
+  const tower = x => `<g><polygon points="${x-11},160 ${x+11},160 ${x+3},52 ${x-3},52" fill="none" stroke="currentColor" stroke-width="2"/><line x1="${x-8}" y1="125" x2="${x+8}" y2="125" stroke="currentColor"/><line x1="${x-6}" y1="92" x2="${x+6}" y2="92" stroke="currentColor"/><rect x="${x-7}" y="38" width="14" height="14" fill="currentColor"/></g>`;
+  return `
+  <path d="M -20 160 A 200 200 0 0 1 380 160 Z" fill="var(--cov)"/>
+  <path d="M 620 160 A 200 200 0 0 1 1020 160 Z" fill="var(--cov)"/>
+  <rect x="384" y="40" width="232" height="120" fill="none" stroke="var(--grey)" stroke-dasharray="5 5"/>
+  <text id="gl${k}" x="500" y="72" text-anchor="middle" font-weight="800" font-size="28" fill="currentColor">Gap 1.0 km</text>
+  <text x="500" y="97" text-anchor="middle" font-size="21" fill="var(--grey)">no usable cell</text>
+  ${tower(180)}${tower(820)}
+  <text x="180" y="22" text-anchor="middle" font-weight="700" font-size="22" fill="currentColor">Tower A</text>
+  <text x="820" y="22" text-anchor="middle" font-weight="700" font-size="22" fill="currentColor">Tower B</text>
+  <g id="rs${k}" opacity="0"><circle cx="820" cy="50" r="14" fill="none" stroke="var(--red)" stroke-width="3" stroke-dasharray="6 4"/><text x="844" y="56" font-size="22" font-weight="700" fill="var(--red)">reserved</text></g>
+  <line id="ln${k}" x1="0" y1="0" x2="0" y2="0" stroke="currentColor" stroke-width="2" stroke-dasharray="4 5"/>
+  <rect x="0" y="160" width="1000" height="28" fill="var(--road)"/>
+  <line x1="0" y1="174" x2="1000" y2="174" stroke="#f2f2f2" stroke-width="2" stroke-dasharray="18 14"/>
+  <g id="car${k}">
+    <rect x="-26" y="-22" width="52" height="16" rx="5" fill="var(--red)"/>
+    <rect x="-14" y="-32" width="28" height="12" rx="4" fill="var(--red)"/>
+    <circle cx="-14" cy="-5" r="5" fill="#111"/><circle cx="14" cy="-5" r="5" fill="#111"/>
+    <g id="sig${k}" transform="translate(0,-50)"><rect x="-9" y="6" width="4" height="6" fill="currentColor"/><rect x="-2" y="2" width="4" height="10" fill="currentColor"/><rect x="5" y="-3" width="4" height="15" fill="currentColor"/></g>
+    <text id="x${k}" y="-40" text-anchor="middle" font-size="22" font-weight="800" fill="var(--red)" opacity="0">&#215;</text>
+  </g>`;
+}
+$('#svgA').innerHTML = scene('A');
+$('#svgB').innerHTML = scene('B');
+
+/* ---------- one crossing, planned in real seconds ---------- */
+let plan;
+function makePlan(){
+  const v = S.v, L = S.L;
+  const tg = L/v*3600, stop = S.stop ? 60 : 0, Tg = tg + stop;
+  const tres = L/(v*(1 - P.dl))*3600 + P.mg;
+  const bpre = Math.max(P.b0, tres + P.tho);
+  const fill = (bpre - P.b0)*P.r/(P.R - P.r);
+  const dPrep = Math.max(0.5, (fill + 4)*v/3600);
+  const dPre = dPrep + 0.4;
+  const tgs = dPre/v*3600, tge = tgs + Tg, tprep = tgs - dPrep/v*3600;
+  const tend = tge + 0.6/v*3600 + 4;
+  const aok = Tg <= S.t311, recA = aok ? P.tre : P.tsu;
+  const fastOk = !S.wrong && Tg <= tres;
+  const why = S.wrong ? 'car left the gap at another cell' : 'reservation expired before the car arrived';
+  const recB = fastOk ? P.tho : P.tre;
+  const stallA = Math.max(0, Tg + recA - P.b0), stallB = Math.max(0, Tg + recB - bpre);
+  const evA = [[0,'Streaming on tower A'],[tgs,'Entered the gap: radio link failure, T311 started']];
+  if(!aok) evA.push([tgs + S.t311,'T311 expired: RRC_IDLE, session lost', 1]);
+  if(P.b0 < Tg) evA.push([tgs + P.b0,'Video buffer empty: playback stalls', 1]);
+  if(stop) evA.push([tgs + tg/2,'Car stopped for 60 s']);
+  evA.push([tge, aok ? 'Left the gap: re-establishment, 449 ms' : 'Left the gap: full new setup, 800 ms', aok ? 0 : 1]);
+  const evB = [[0,'Streaming on tower A'],[tprep,`Gap map: ${L.toFixed(1)} km gap ahead`],[tprep,`Tower B reserved for ${Math.round(tres)} s (CHO)`],[tprep,`Prebuffering ${Math.round(bpre)} s of video`],[tgs,'Entered the gap: session kept in RRC_INACTIVE']];
+  if(bpre < Tg) evB.push([tgs + bpre,'Video buffer empty: playback stalls', 1]);
+  if(stop) evB.push([tgs + tg/2,'Car stopped for 60 s']);
+  evB.push([tge, fastOk ? 'Left the gap: CHO executed on tower B, 50 ms' : `Fallback: ${why}; resume, 449 ms`, fastOk ? 0 : 1]);
+  evA.sort((a,b)=>a[0]-b[0]); evB.sort((a,b)=>a[0]-b[0]);
+  plan = {tg, Tg, stop, tres, bpre, tgs, tge, tprep, tend, aok, recA, fastOk, recB, stallA, stallB, evA, evB};
+  $('#glA').textContent = $('#glB').textContent = `Gap ${L.toFixed(1)} km`;
+  $('#pT').textContent = `Time in the gap: ${tg.toFixed(1)} s`;
+  $('#vdA').dataset.t = (aok ? 'Session kept' : 'Session lost') + (stallA > 0 ? `, video stalled ${stallA.toFixed(1)} s` : ', no video stall');
+  $('#vdA').dataset.bad = !aok || stallA > 0 ? '1' : '0';
+  $('#vdB').dataset.t = 'Session kept' + (stallB > 0 ? `, video stalled ${stallB.toFixed(1)} s` : ', no video stall') + (fastOk ? ', back in 50 ms' : ', back in 449 ms (fallback)');
+  $('#vdB').dataset.bad = stallB > 0 ? '1' : '0';
+}
+
+/* animation time (0..1) to real seconds: three equal-weight stretches */
+function realT(a){
+  const p = plan, seg = [[0, p.tgs],[p.tgs, p.tge],[p.tge, p.tend]], w = [0.34, 0.36, 0.30];
+  let acc = 0;
+  for(let i=0;i<3;i++){ if(a <= acc + w[i] || i === 2){ const f = Math.min(1, Math.max(0, (a - acc)/w[i])); return seg[i][0] + f*(seg[i][1] - seg[i][0]); } acc += w[i]; }
+  return p.tend;
+}
+function carX(t){
+  const p = plan;
+  if(t < p.tgs) return 40 + (t/p.tgs)*344;
+  if(t < p.tge){
+    if(!p.stop) return 384 + (t - p.tgs)/p.Tg*232;
+    const half = p.tg/2, e = t - p.tgs;
+    if(e < half) return 384 + e/p.tg*232;
+    if(e < half + 60) return 500;
+    return 384 + (e - 60)/p.tg*232;
+  }
+  return 616 + Math.min(1, (t - p.tge)/(p.tend - p.tge - 2))*344;
+}
+function laneState(k, t){
+  const p = plan, A = k === 'A';
+  let txt, cls = '', buf = P.b0;
+  if(A){
+    if(t < p.tgs){ txt = 'Connected to tower A, streaming'; }
+    else if(t < p.tge){
+      const e = t - p.tgs; buf = Math.max(0, P.b0 - e);
+      if(e < S.t311){ txt = `Radio link failure: searching, T311 ${(S.t311 - e).toFixed(1)} s left`; cls = 'wait'; }
+      else { txt = 'T311 expired: RRC_IDLE, session lost'; cls = 'bad'; }
+      if(buf === 0){ txt += '; video stalled'; cls = 'bad'; }
+    } else {
+      const e = t - p.tge, b0 = Math.max(0, P.b0 - p.Tg);
+      buf = Math.min(P.b0, b0 + Math.max(0, e - p.recA)*(P.R/P.r - 1));
+      if(e < 2){ txt = p.aok ? 'Re-establishment on tower B (449 ms)' : 'Full new connection setup on tower B (800 ms)'; cls = p.aok ? 'wait' : 'bad'; }
+      else { txt = p.aok ? 'Connected to tower B, same session' : 'Connected to tower B, new session (old one lost)'; cls = p.aok ? '' : 'bad'; }
+    }
+  } else {
+    if(t < p.tprep){ txt = 'Connected to tower A, streaming'; }
+    else if(t < p.tgs){ const e = t - p.tprep; buf = Math.min(p.bpre, P.b0 + e*(P.R/P.r - 1)); txt = `Gap ahead: tower B reserved, prebuffering`; cls = 'wait'; }
+    else if(t < p.tge){
+      const e = t - p.tgs; buf = Math.max(0, p.bpre - e);
+      txt = `No signal: session kept in RRC_INACTIVE (${e.toFixed(0)} s)`; cls = 'wait';
+      if(buf === 0){ txt += '; video stalled'; cls = 'bad'; }
+    } else {
+      const e = t - p.tge, b0 = Math.max(0, p.bpre - p.Tg);
+      buf = Math.min(p.bpre, b0 + Math.max(0, e - p.recB)*(P.R/P.r - 1));
+      if(e < 2){ txt = p.fastOk ? 'CHO executed on tower B (50 ms)' : 'Fallback: resume from RRC_INACTIVE (449 ms)'; cls = p.fastOk ? '' : 'wait'; }
+      else txt = 'Connected to tower B, same session';
+    }
+  }
+  return {txt, cls, buf};
+}
+const maxBuf = () => Math.max(P.b0, plan.bpre);
+function draw(a){
+  const t = realT(a), x = carX(t), p = plan;
+  $('#clock').textContent = `${t.toFixed(1)} s`;
+  for(const k of ['A','B']){
+    const s = laneState(k, t);
+    $('#car' + k).setAttribute('transform', `translate(${x},160)`);
+    const inGap = t >= p.tgs && t < p.tge;
+    const tx = t < p.tgs ? 180 : 820;
+    const ln = $('#ln' + k);
+    if(inGap){ ln.setAttribute('x1', 0); ln.setAttribute('y1', 0); ln.setAttribute('x2', 0); ln.setAttribute('y2', 0); }
+    else { ln.setAttribute('x1', x); ln.setAttribute('y1', 112); ln.setAttribute('x2', tx); ln.setAttribute('y2', 54); }
+    $('#sig' + k).setAttribute('opacity', inGap ? 0.2 : 1);
+    $('#x' + k).setAttribute('opacity', inGap ? 1 : 0);
+    if(k === 'B') $('#rsB').setAttribute('opacity', t >= p.tprep && t < p.tge + 2 ? 1 : 0);
+    const st = $('#st' + k); st.textContent = s.txt; st.className = 'state' + (s.cls ? ' ' + s.cls : '');
+    const bi = $('#bf' + k); bi.style.width = (s.buf/maxBuf()*100) + '%'; bi.className = s.buf === 0 ? 'bad' : '';
+    $('#bv' + k).textContent = `${s.buf.toFixed(0)} s`;
+    const all = k === 'A' ? p.evA : p.evB;
+    let cur = -1; all.forEach((e, i) => { if(e[0] <= t) cur = i; });
+    const ol = $('#log' + k); ol.textContent = '';
+    all.forEach((e, i) => { const li = document.createElement('li'); li.className = (e[2] ? 'bad ' : '') + (i > cur ? 'todo' : i === cur ? 'now' : 'done'); const sp = document.createElement('span'); sp.textContent = `${e[0].toFixed(1)} s`; li.append(sp, document.createTextNode(e[1])); ol.append(li); });
+    const vd = $('#vd' + k);
+    if(t < p.tge){ vd.textContent = 'Result: shown when the car leaves the gap'; vd.className = 'verdict wait'; }
+    else { vd.textContent = 'Result: ' + vd.dataset.t; vd.className = 'verdict' + (vd.dataset.bad === '1' ? ' bad' : ''); }
+  }
+}
+
+/* ---------- playback ---------- */
+const DUR = 14000;
+let a = 0, playing = !reduce, last = 0;
+function tick(ts){
+  if(!playing){ last = 0; return; }
+  if(last) a = Math.min(1, a + (ts - last)/DUR);
+  last = ts;
+  $('#scrub').value = Math.round(a*1000);
+  draw(a);
+  if(a >= 1){ playing = false; $('#play').textContent = 'Play'; last = 0; return; }
+  requestAnimationFrame(tick);
+}
+function start(){ playing = true; last = 0; $('#play').textContent = 'Pause'; requestAnimationFrame(tick); }
+$('#play').addEventListener('click', () => { if(playing){ playing = false; $('#play').textContent = 'Play'; } else { if(a >= 1) a = 0; start(); } });
+$('#replay').addEventListener('click', () => { a = 0; start(); });
+$('#scrub').addEventListener('input', e => { playing = false; $('#play').textContent = 'Play'; a = e.target.value/1000; draw(a); });
+
+/* ---------- engine: Python (local server or Pyodide), JavaScript preview as fallback ---------- */
+const PYO = 'https://cdn.jsdelivr.net/pyodide/v0.26.4/full/';
+const LOCAL = location.protocol === 'http:' && /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
+const SRC = {sim: $('#src-sim').textContent, ui: $('#src-ui').textContent};
+let ENG = 'js', py = null;
+const ENG_TXT = {
+  loading: 'Loading Python in your browser. Meanwhile, a quick JavaScript preview is shown.',
+  py: 'Computed by gap_sim.py: Python and NumPy running in your browser. 20,000 crossings per point, seed 2026.',
+  local: 'Computed by gap_sim.py on your computer (python gap_aware_ui.py). 20,000 crossings per point, seed 2026.',
+  fail: 'Python could not load here, so a JavaScript copy of the same model is shown (4,000 crossings). Run gap_aware_ui.py on your computer for the Python numbers.'
+};
+function badge(s){
+  $('#eng').dataset.s = s; $('#engT').textContent = ENG_TXT[s];
+  const n = s === 'py' || s === 'local' ? '20,000' : '4,000';
+  $('#rSub').textContent = `Each figure comes from ${n} simulated crossings with random speeds, map errors, rejected reservations and stops.`;
+}
+const qs = () => `L=${S.L}&v=${S.v}&t311=${S.t311}&p_map=${S.pmap}`;
+async function getJSON(u){ const r = await fetch(u, {cache: 'no-store'}); if(!r.ok) throw new Error(r.status); return r.json(); }
+const pyJSON = expr => JSON.parse(py.runPython(`json.dumps(${expr})`));
+async function eRun(){
+  if(ENG === 'local') return getJSON('/api/run?' + qs());
+  if(ENG === 'py') return pyJSON(`u.run(${S.L}, ${S.v}, ${S.t311}, ${S.pmap})`);
+  return mc(S.L, 4000, 2026);
+}
+async function eCurve(){
+  if(ENG === 'local') return getJSON('/api/curve?' + qs());
+  if(ENG === 'py') return pyJSON(`u.curve(${S.v}, ${S.t311}, ${S.pmap})`);
+  const Ls = []; for(let L=0.1; L<=5.0001; L+=0.2) Ls.push(+L.toFixed(1));
+  if(Ls[Ls.length-1] !== 5) Ls.push(5);
+  return Ls.map((L,i) => ({L, ...mc(L, 1500, 100 + i)}));
+}
+function loadScript(u){ return new Promise((ok, no) => { const s = document.createElement('script'); s.src = u; s.onload = ok; s.onerror = () => no(new Error('script')); document.head.append(s); }); }
+const within = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
+async function boot(){
+  if(LOCAL){
+    try{
+      SRC.sim = await (await fetch('/api/source?f=gap_sim.py')).text();
+      SRC.ui = await (await fetch('/api/source?f=gap_aware_ui.py')).text();
+      ENG = 'local'; badge('local'); update(); return;
+    }catch(e){}
+  }
+  try{
+    await within(loadScript(PYO + 'pyodide.js'), 60000);
+    py = await within(loadPyodide({indexURL: PYO}), 90000);
+    await within(py.loadPackage('numpy'), 90000);
+    py.FS.writeFile('/home/pyodide/gap_sim.py', SRC.sim);
+    py.FS.writeFile('/home/pyodide/gap_aware_ui.py', SRC.ui);
+    py.runPython('import sys, json\nsys.path.insert(0, "/home/pyodide")\nimport gap_aware_ui as u');
+    ENG = 'py'; badge('py'); update();
+  }catch(e){ ENG = 'js'; badge('fail'); }
+}
+
+/* ---------- results ---------- */
+const NAMES = ['Today (3GPP)', 'Retention only', 'Gap-Aware'];
+const CLS = ['a', 'c', 'd'];
+const pct = x => `${Math.round(x*100)}%`;
+let seqR = 0;
+async function results(){
+  const my = ++seqR;
+  let r; try{ r = await eRun(); }catch(e){ r = mc(S.L, 4000, 2026); }
+  if(my !== seqR) return;
+  const g = (title, vals, fmt, max) => `<div class="met"><h3>${title}</h3>${vals.map((v,i)=>`<div class="row ${CLS[i]}"><span>${NAMES[i]}</span><div class="t"><i style="width:${Math.max(0.5, v/max*100)}%"></i></div><b>${fmt(v)}</b></div>`).join('')}</div>`;
+  $('#mets').innerHTML =
+    g('Sessions lost', r.loss, pct, 1) +
+    g('Delay after the gap', r.delay, v => `${v.toFixed(2)} s`, 0.8) +
+    g('Crossings with a video stall', r.stall, pct, 1) +
+    `<div class="met"><h3>Fast recovery with CHO</h3><div class="big">${pct(r.fast)}</div><p class="sub" style="margin:8px 0 0">of crossings end with a 50 ms CHO on tower B; the rest resume from RRC_INACTIVE.</p></div>`;
+  $('#rTitle').textContent = `At ${S.L.toFixed(1)} km and ${S.v} km/h, today's procedure loses ${pct(r.loss[0])} of sessions; Gap-Aware Handover loses ${pct(r.loss[2])}`;
+}
+
+/* ---------- chart ---------- */
+const svg = $('#chart');
+let curve = null;
+let seqC = 0;
+async function computeCurve(){
+  const my = ++seqC;
+  let c; try{ c = await eCurve(); }catch(e){ return; }
+  if(my !== seqC) return;
+  curve = c; drawChart();
+}
+function drawChart(){
+  if(!curve) return;
+  const W = svg.clientWidth || 700, H = 340, l = 78, rgt = 24, t0 = 20, b = 44;
+  const m = S.m, max = m === 'delay' ? 0.8 : 1;
+  const X = L => l + (L - 0.1)/(4.9)*(W - l - rgt), Y = v => H - b - v/max*(H - b - t0);
+  const col = ['var(--red)', 'var(--grey)', 'var(--ink)'];
+  const fmt = v => m === 'delay' ? `${v.toFixed(2)} s` : pct(v);
+  let s = '';
+  const ticks = m === 'delay' ? [0, 0.2, 0.4, 0.6, 0.8] : [0, 0.25, 0.5, 0.75, 1];
+  for(const v of ticks) s += `<line x1="${l}" x2="${W - rgt}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${l - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="13" fill="var(--grey)">${fmt(v)}</text>`;
+  for(const L of [1, 2, 3, 4, 5]) s +=`<text x="${X(L)}" y="${H - b + 20}" text-anchor="middle" font-size="13" fill="var(--grey)">${L} km</text>`;
+  s += `<text x="${(l + W - rgt)/2}" y="${H - 6}" text-anchor="middle" font-size="13" font-weight="700" fill="var(--ink)">Gap length (km)</text>`;
+  const yt = {loss:'Sessions lost (% of crossings)', stall:'Crossings with a video stall (%)', delay:'Delay after leaving the gap (s)'};
+  const yc = (t0 + H - b)/2;
+  s += `<text x="16" y="${yc}" transform="rotate(-90 16 ${yc})" text-anchor="middle" font-size="13" font-weight="700" fill="var(--ink)">${yt[m]}</text>`;
+  s += `<line x1="${X(S.L)}" x2="${X(S.L)}" y1="${t0}" y2="${H - b}" stroke="var(--grey)" stroke-dasharray="4 4"/><text x="${X(S.L) + 6}" y="${t0 + 12}" font-size="13" fill="var(--grey)">your gap</text>`;
+  for(let k=0;k<3;k++){
+    const d = curve.map((c,i) => `${i ? 'L' : 'M'}${X(c.L).toFixed(1)} ${Y(c[m][k]).toFixed(1)}`).join('');
+    s += `<path d="${d}" fill="none" stroke="${col[k]}" stroke-width="${k === 2 ? 3.5 : 2.5}" ${k === 1 ? 'stroke-dasharray="7 5"' : ''}/>`;
+  }
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = s;
+  const titles = {loss:'Today’s procedure loses the session in almost any gap longer than T311', stall:'Prebuffering keeps video playing in gaps of any length', delay:'Gap-Aware Handover reconnects in a fraction of today’s delay'};
+  $('#cTitle').textContent = titles[m];
+  $('#cNote').textContent = {"loss": "Left axis: the share of the 20,000 simulated crossings in which the phone lost its session. 100% means every car lost it.", "stall": "Left axis: the share of the 20,000 simulated crossings in which the video stopped at least once. 100% means it stalled for every car.", "delay": "Left axis: the average time, in seconds, from leaving the gap until data flows again, over 20,000 simulated crossings."}[m];
+}
+const ro = new ResizeObserver(drawChart); ro.observe(svg);
+for(const btn of document.querySelectorAll('.seg button')) btn.addEventListener('click', () => {
+  S.m = btn.dataset.m;
+  for(const o of document.querySelectorAll('.seg button')) o.setAttribute('aria-pressed', o === btn ? 'true' : 'false');
+  drawChart();
+});
+
+/* ---------- controls ---------- */
+let timer = 0;
+function refresh(restart){
+  $('#oL').textContent = `${S.L.toFixed(1)} km`;
+  $('#oV').textContent = `${S.v} km/h`;
+  $('#oM').textContent = `${Math.round(S.pmap*100)}%`;
+  makePlan();
+  if(restart && !reduce){ a = 0; start(); } else draw(a);
+  clearTimeout(timer);
+  timer = setTimeout(update, 120);
+}
+$('#gL').addEventListener('input', e => { S.L = +e.target.value; refresh(true); });
+$('#gV').addEventListener('input', e => { S.v = +e.target.value; refresh(true); });
+$('#gT').addEventListener('change', e => { S.t311 = +e.target.value; refresh(true); });
+$('#gM').addEventListener('input', e => { S.pmap = e.target.value/100; refresh(false); });
+$('#wW').addEventListener('change', e => { S.wrong = e.target.checked; refresh(true); });
+$('#wS').addEventListener('change', e => { S.stop = e.target.checked; refresh(true); });
+for(const btn of document.querySelectorAll('.presets button')) btn.addEventListener('click', () => { S.L = +btn.dataset.l; $('#gL').value = S.L; refresh(true); });
+
+makePlan();
+if(reduce){ a = 1; $('#play').textContent = 'Play'; $('#scrub').value = 1000; draw(1); }
+else { draw(0); start(); }
+
+/* ---------- equations ---------- */
+function eqJS(L, v, t311, pmap, d, ra, rb){
+  const T_HO = 0.05, T_RE = 0.449, T_SET = 0.8, DELTA = 0.15, MARGIN = 10, P_ADM = 0.95, P_STOP = 0.03, SMIN = 30, SMAX = 300, RV = 5, RL = 50, B0 = 15;
+  const gap_time = L / v * 3600, delay_today = gap_time <= t311 ? T_RE : T_SET;
+  const reserve = L / (v * (1 - DELTA)) * 3600 + MARGIN, spare = reserve - gap_time;
+  const late = Math.min(1, Math.max(0, (SMAX - Math.max(spare, SMIN)) / (SMAX - SMIN))), in_time = 1 - P_STOP * late;
+  const buffer_mb = RV * reserve, normal_mb = RV * B0;
+  return {d_ab:d, r_a:ra, r_b:rb, gap_length:Math.max(0, d - ra - rb), L, v, t311, gap_time, handover:T_HO, reconnect:T_RE, resume:T_RE, setup:T_SET,
+    session_today: gap_time <= t311, delay_today, speed_margin:DELTA, extra_margin:MARGIN, reserve, p_map:pmap, p_adm:P_ADM, in_time, fast:pmap*P_ADM*in_time,
+    video_rate:RV, link_rate:RL, normal_s:B0, buffer_mb, buffer_MB:buffer_mb/8, normal_mb, fill:Math.max(0, buffer_mb - normal_mb)/(RL - RV),
+    stall_today: gap_time + delay_today > B0, stall_gap_aware: gap_time + T_HO > reserve};
+}
+const EQ = {d: 10, a: 4.5, b: 4.5};
+async function eEq(){
+  const q = `${qs()}&d_ab=${EQ.d}&r_a=${EQ.a}&r_b=${EQ.b}`;
+  if(ENG === 'local') return getJSON('/api/eq?' + q);
+  if(ENG === 'py') return pyJSON(`u.equations(${S.L}, ${S.v}, ${S.t311}, ${S.pmap}, ${EQ.d}, ${EQ.a}, ${EQ.b})`);
+  return eqJS(S.L, S.v, S.t311, S.pmap, EQ.d, EQ.a, EQ.b);
+}
+let seqE = 0;
+async function equations(){
+  const my = ++seqE;
+  let e; try{ e = await eEq(); }catch(err){ e = eqJS(S.L, S.v, S.t311, S.pmap, EQ.d, EQ.a, EQ.b); }
+  if(my !== seqE) return;
+  const f1 = x => x.toFixed(1), f2 = x => x.toFixed(2), P = x => `${(x*100).toFixed(1)}%`;
+  $('#n0').textContent = `${f1(e.d_ab)} − ${f1(e.r_a)} − ${f1(e.r_b)}`;
+  $('#r0').innerHTML = e.gap_length > 0 ? `${f2(e.gap_length)} km<small>gap on the road</small>` : `0 km<small>the cells overlap: no gap</small>`;
+  $('#eUse').disabled = !(e.gap_length >= 0.1 && e.gap_length <= 5);
+  $('#n1').textContent = `${f1(e.L)} km ÷ ${e.v} km/h × 3600`;
+  $('#r1').innerHTML = `${f1(e.gap_time)} s<small>inside the gap</small>`;
+  $('#w1').innerHTML = `<b>Why:</b> compared with T311 = ${e.t311} s. ` + (e.session_today ? 'The gap is shorter than T311, so today’s procedure keeps the session.' : `<span class="bad">${f1(e.gap_time)} s is longer than T311, so today’s procedure loses the session.</span>`);
+  const rows = [['Gap-Aware, fast handover', e.handover, 'd', true], ['Today, gap ≤ T311 (reconnect)', e.reconnect, 'a', e.session_today], ['Gap-Aware fallback (resume)', e.resume, 'c', false], ['Today, session lost (full setup)', e.setup, 'a', !e.session_today]];
+  $('#t2').innerHTML = rows.map(r => `<tr class="${r[2]}${r[3] ? ' on' : ''}"><td>${r[0]}</td><td>${f2(r[1])} s</td></tr>`).join('') + `<tr><td colspan="2" style="color:var(--grey)">Bold rows apply at your settings: today ${f2(e.delay_today)} s, Gap-Aware ${f2(e.handover)} s.</td></tr>`;
+  $('#n3').textContent = `${f1(e.L)} ÷ (${e.v} × (1 − ${e.speed_margin})) × 3600 + ${e.extra_margin}`;
+  $('#r3').innerHTML = `${f1(e.reserve)} s<small>vs ${f1(e.gap_time)} s needed</small>`;
+  $('#n4').textContent = `${e.p_map.toFixed(2)} × ${e.p_adm.toFixed(2)} × ${e.in_time.toFixed(2)}   (3% of cars stop in the gap)`;
+  $('#r4').innerHTML = `${P(e.fast)}<small>of crossings</small>`;
+  $('#n5').textContent = `${e.video_rate} Mbps × ${f1(e.reserve)} s = ${f1(e.buffer_mb)} Mb\n(${f1(e.buffer_mb)} − ${f1(e.normal_mb)}) ÷ (${e.link_rate} − ${e.video_rate})`;
+  $('#r5').innerHTML = `${f1(e.buffer_MB)} MB<small>filled in ${f1(e.fill)} s</small>`;
+  $('#w5').innerHTML = `<b>Why:</b> the video plays through the gap. Normal player buffer ${e.normal_s} s: ` + (e.stall_today ? '<span class="bad">today the video stalls</span>' : 'today no stall') + '; with Gap-Aware ' + (e.stall_gap_aware ? '<span class="bad">it still stalls</span>.' : 'no stall.');
+}
+for(const [id, k] of [['eD','d'],['eA','a'],['eB','b']]) $('#' + id).addEventListener('input', ev => { const x = parseFloat(ev.target.value); if(!isNaN(x) && x >= 0){ EQ[k] = x; equations(); } });
+$('#eUse').addEventListener('click', () => { const L = Math.round(Math.max(0, EQ.d - EQ.a - EQ.b)*10)/10; if(L < 0.1 || L > 5) return; S.L = L; $('#gL').value = L; refresh(true); $('#stage').scrollIntoView({behavior:'smooth'}); });
+function update(){ results(); computeCurve(); equations(); }
+
+update();
+boot();
+}
+</script>
+</body>
+</html>
