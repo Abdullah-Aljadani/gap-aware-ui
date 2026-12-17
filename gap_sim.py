@@ -20,6 +20,7 @@ MARGIN = 10.0
 MEASURABLE_KM = 0.3
 P_PREP_SHORT = 0.8
 R_VIDEO, R_LINK, B0 = 5.0, 50.0, 15.0
+GUARD, MIN_START = 4.0, 10.0
 
 
 def crossing(L, n=N, p_map=P_MAP, margin=MARGIN, t311=T311, p_stop=P_STOP, delta=DELTA, v_mean=V_MEAN):
@@ -43,6 +44,7 @@ def crossing(L, n=N, p_map=P_MAP, margin=MARGIN, t311=T311, p_stop=P_STOP, delta
     held = np.where(adm_ok, np.where(fast, np.minimum(t_gap, t_res), t_res), 0.0)
     b_pro = np.maximum(B0, t_res + T_HO)
     fill_time = (b_pro - B0) * R_VIDEO / (R_LINK - R_VIDEO)
+    start_time = np.maximum(fill_time + GUARD, MIN_START)
     stall_a = np.maximum(0, t_gap + a_rec - B0)
     stall_c = np.maximum(0, t_gap + c_rec - B0)
     stall_d = np.maximum(0, t_gap + d_rec - b_pro)
@@ -53,6 +55,7 @@ def crossing(L, n=N, p_map=P_MAP, margin=MARGIN, t311=T311, p_stop=P_STOP, delta
         stallp_A=(stall_a > 1).mean(), stallp_C=(stall_c > 1).mean(), stallp_D=(stall_d > 1).mean(),
         med_t_gap=float(np.median(t_gap)),
         prebuf_MB=((b_pro - B0) * R_VIDEO / 8).mean(), fill_s=fill_time.mean(),
+        start_s=start_time.mean(), start_m=(start_time * v_est / 3.6).mean(),
     )
 
 

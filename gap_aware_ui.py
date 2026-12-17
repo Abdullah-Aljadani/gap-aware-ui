@@ -64,8 +64,8 @@ def table1():
     return {k: float(v) for k, v in r.items()}
 
 
-def equations(L, v=120.0, t311=3.0, p_map=0.9, d_ab=10.0, r_a=4.5, r_b=4.5):
-    """The six equations of the paper with these settings, at the average speed (no randomness).
+def equations(L, v=120.0, t311=3.0, p_map=0.9, d_ab=10.0, r_a=4.5, r_b=4.5, gap_start=85.0, position=84.7):
+    """The seven equations of the paper with these settings, at the average speed (no randomness).
 
     (0) GapLength   = d_AB - R_A - R_B                         Section 3.1 (course chapter)
     (1) GapTime     = GapLength / Speed
@@ -74,6 +74,9 @@ def equations(L, v=120.0, t311=3.0, p_map=0.9, d_ab=10.0, r_a=4.5, r_b=4.5):
     (4) FastChance  = MapAccuracy * AcceptChance * P(GapTime <= ReserveTime)
     (5) VideoBuffer = VideoRate * ReserveTime
         FillTime    = (VideoBuffer - NormalBuffer) / (LinkRate - VideoRate)
+    (6) start when TimeToGap <= StartTime
+        TimeToGap   = (GapStart - Position) / Speed
+        StartTime   = max(FillTime + GuardTime, 10 s)
     """
     gap_length = max(0.0, d_ab - r_a - r_b)                                 # (0)
     gap_time = L / v * 3600.0                                               # (1) seconds
@@ -86,6 +89,8 @@ def equations(L, v=120.0, t311=3.0, p_map=0.9, d_ab=10.0, r_a=4.5, r_b=4.5):
     buffer_mb = g.R_VIDEO * reserve                                         # (5) megabits
     normal_mb = g.R_VIDEO * g.B0
     fill = max(0.0, buffer_mb - normal_mb) / (g.R_LINK - g.R_VIDEO)
+    start = max(fill + g.GUARD, g.MIN_START)                                # (6) right side
+    time_to_gap = (gap_start - position) / v * 3600.0                      # (6) left side
     return {
         "d_ab": d_ab, "r_a": r_a, "r_b": r_b, "gap_length": gap_length,
         "L": L, "v": v, "t311": t311, "gap_time": gap_time,
@@ -95,6 +100,9 @@ def equations(L, v=120.0, t311=3.0, p_map=0.9, d_ab=10.0, r_a=4.5, r_b=4.5):
         "p_map": p_map, "p_adm": g.P_ADM, "in_time": in_time, "fast": fast,
         "video_rate": g.R_VIDEO, "link_rate": g.R_LINK, "normal_s": g.B0,
         "buffer_mb": buffer_mb, "buffer_MB": buffer_mb / 8, "normal_mb": normal_mb, "fill": fill,
+        "guard": g.GUARD, "min_start": g.MIN_START, "start": start, "start_m": start * v / 3.6,
+        "gap_start": gap_start, "position": position, "time_to_gap": time_to_gap,
+        "starts_now": 0 <= time_to_gap <= start,
         "stall_today": gap_time + delay_today > g.B0,
         "stall_gap_aware": gap_time + g.T_HO > reserve,
     }
@@ -148,10 +156,12 @@ def _serve(port=8000):
                       f" | stalls: {r['stall'][0]:.0%} -> {r['stall'][2]:.1%}")
                 return self.send(json.dumps(r), "application/json")
             if u.path == "/api/eq":
-                e = equations(L, v, t311, p_map, num(q, "d_ab", 10.0), num(q, "r_a", 4.5), num(q, "r_b", 4.5))
+                e = equations(L, v, t311, p_map, num(q, "d_ab", 10.0), num(q, "r_a", 4.5), num(q, "r_b", 4.5),
+                              num(q, "gap_start", 85.0), num(q, "position", 84.7))
                 log(f"  eq     L={L:.1f} km  v={v:.0f} km/h  ->  GapTime {e['gap_time']:.1f} s,"
                     f" ReserveTime {e['reserve']:.1f} s, FastChance {e['fast']:.1%},"
-                    f" VideoBuffer {e['buffer_MB']:.1f} MB filled in {e['fill']:.1f} s")
+                    f" VideoBuffer {e['buffer_MB']:.1f} MB filled in {e['fill']:.1f} s,"
+                    f" StartTime {e['start']:.1f} s ({e['start_m']:.0f} m before the gap)")
                 return self.send(json.dumps(e), "application/json")
             if u.path == "/api/curve":
                 log(f"  curve  v={v:.0f} km/h  T311={t311:g} s  map={p_map:.0%}  ({len(GAPS)} gap lengths)")

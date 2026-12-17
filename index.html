@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gap-Aware Handover simulator</title>
-<meta name="claude:search" content="An interactive simulator of a car crossing a cellular coverage gap between two towers on a highway. Two animated lanes compare today's standard handover procedure with a proposed Gap-Aware Handover scheme, with sliders for gap length, speed, timer T311 and map accuracy. The numbers come from the paper's Python simulation code, run in the browser or on a local Python server, and the code is shown on the page with a button that reproduces the paper's Table 1. Like a network simulation dashboard.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
@@ -212,8 +211,8 @@ h1{font-size:clamp(32px,5vw,52px)}
 </style>
 <section class="band" id="eqs">
   <div class="wrap">
-    <h2>The six equations of the paper, with your settings</h2>
-    <p class="sub" style="margin-bottom:0">Equation 0 is from the course chapter (Section 3.1); equations 1 to 5 are Section 3.5. They use the average speed, without randomness. The simulation above repeats them for every random crossing, so Fast recovery there is close to equation 4 here.</p>
+    <h2>The seven equations of the paper, with your settings</h2>
+    <p class="sub" style="margin-bottom:0">Equation 0 is from the course chapter (Section 3.1); equations 1 to 6 are Section 3.5. They use the average speed, without randomness. The simulation above repeats them for every random crossing, so Fast recovery there is close to equation 4 here.</p>
     <div class="eqg">
       <div class="eq">
         <h3>0 · Gap length <small>from the course</small></h3>
@@ -262,6 +261,19 @@ FillTime = (VideoBuffer − NormalBuffer) / (LinkRate − VideoRate)</div>
         <div class="n" id="n5"></div>
         <div class="r" id="r5"></div>
         <p class="w" id="w5"></p>
+      </div>
+      <div class="eq">
+        <h3>6 · When the scheme starts</h3>
+        <div class="f">TimeToGap = (GapStart − Position) / Speed
+StartTime = max(FillTime + GuardTime, 10 s)
+Start when TimeToGap ≤ StartTime</div>
+        <div class="in">
+          <label>GapStart (km)<input type="number" id="eG" value="85" min="0" step="0.1"></label>
+          <label>Position (km)<input type="number" id="eP" value="84.7" min="0" step="0.1"></label>
+        </div>
+        <div class="n" id="n6"></div>
+        <div class="r" id="r6"></div>
+        <p class="w" id="w6"></p>
       </div>
     </div>
   </div>
@@ -315,6 +327,7 @@ MARGIN = 10.0
 MEASURABLE_KM = 0.3
 P_PREP_SHORT = 0.8
 R_VIDEO, R_LINK, B0 = 5.0, 50.0, 15.0
+GUARD, MIN_START = 4.0, 10.0
 
 
 def crossing(L, n=N, p_map=P_MAP, margin=MARGIN, t311=T311, p_stop=P_STOP, delta=DELTA, v_mean=V_MEAN):
@@ -338,6 +351,7 @@ def crossing(L, n=N, p_map=P_MAP, margin=MARGIN, t311=T311, p_stop=P_STOP, delta
     held = np.where(adm_ok, np.where(fast, np.minimum(t_gap, t_res), t_res), 0.0)
     b_pro = np.maximum(B0, t_res + T_HO)
     fill_time = (b_pro - B0) * R_VIDEO / (R_LINK - R_VIDEO)
+    start_time = np.maximum(fill_time + GUARD, MIN_START)
     stall_a = np.maximum(0, t_gap + a_rec - B0)
     stall_c = np.maximum(0, t_gap + c_rec - B0)
     stall_d = np.maximum(0, t_gap + d_rec - b_pro)
@@ -348,6 +362,7 @@ def crossing(L, n=N, p_map=P_MAP, margin=MARGIN, t311=T311, p_stop=P_STOP, delta
         stallp_A=(stall_a > 1).mean(), stallp_C=(stall_c > 1).mean(), stallp_D=(stall_d > 1).mean(),
         med_t_gap=float(np.median(t_gap)),
         prebuf_MB=((b_pro - B0) * R_VIDEO / 8).mean(), fill_s=fill_time.mean(),
+        start_s=start_time.mean(), start_m=(start_time * v_est / 3.6).mean(),
     )
 
 
@@ -434,8 +449,8 @@ def table1():
     return {k: float(v) for k, v in r.items()}
 
 
-def equations(L, v=120.0, t311=3.0, p_map=0.9, d_ab=10.0, r_a=4.5, r_b=4.5):
-    """The six equations of the paper with these settings, at the average speed (no randomness).
+def equations(L, v=120.0, t311=3.0, p_map=0.9, d_ab=10.0, r_a=4.5, r_b=4.5, gap_start=85.0, position=84.7):
+    """The seven equations of the paper with these settings, at the average speed (no randomness).
 
     (0) GapLength   = d_AB - R_A - R_B                         Section 3.1 (course chapter)
     (1) GapTime     = GapLength / Speed
@@ -444,6 +459,9 @@ def equations(L, v=120.0, t311=3.0, p_map=0.9, d_ab=10.0, r_a=4.5, r_b=4.5):
     (4) FastChance  = MapAccuracy * AcceptChance * P(GapTime <= ReserveTime)
     (5) VideoBuffer = VideoRate * ReserveTime
         FillTime    = (VideoBuffer - NormalBuffer) / (LinkRate - VideoRate)
+    (6) start when TimeToGap <= StartTime
+        TimeToGap   = (GapStart - Position) / Speed
+        StartTime   = max(FillTime + GuardTime, 10 s)
     """
     gap_length = max(0.0, d_ab - r_a - r_b)                                 # (0)
     gap_time = L / v * 3600.0                                               # (1) seconds
@@ -456,6 +474,8 @@ def equations(L, v=120.0, t311=3.0, p_map=0.9, d_ab=10.0, r_a=4.5, r_b=4.5):
     buffer_mb = g.R_VIDEO * reserve                                         # (5) megabits
     normal_mb = g.R_VIDEO * g.B0
     fill = max(0.0, buffer_mb - normal_mb) / (g.R_LINK - g.R_VIDEO)
+    start = max(fill + g.GUARD, g.MIN_START)                                # (6) right side
+    time_to_gap = (gap_start - position) / v * 3600.0                      # (6) left side
     return {
         "d_ab": d_ab, "r_a": r_a, "r_b": r_b, "gap_length": gap_length,
         "L": L, "v": v, "t311": t311, "gap_time": gap_time,
@@ -465,6 +485,9 @@ def equations(L, v=120.0, t311=3.0, p_map=0.9, d_ab=10.0, r_a=4.5, r_b=4.5):
         "p_map": p_map, "p_adm": g.P_ADM, "in_time": in_time, "fast": fast,
         "video_rate": g.R_VIDEO, "link_rate": g.R_LINK, "normal_s": g.B0,
         "buffer_mb": buffer_mb, "buffer_MB": buffer_mb / 8, "normal_mb": normal_mb, "fill": fill,
+        "guard": g.GUARD, "min_start": g.MIN_START, "start": start, "start_m": start * v / 3.6,
+        "gap_start": gap_start, "position": position, "time_to_gap": time_to_gap,
+        "starts_now": 0 <= time_to_gap <= start,
         "stall_today": gap_time + delay_today > g.B0,
         "stall_gap_aware": gap_time + g.T_HO > reserve,
     }
@@ -518,10 +541,12 @@ def _serve(port=8000):
                       f" | stalls: {r['stall'][0]:.0%} -> {r['stall'][2]:.1%}")
                 return self.send(json.dumps(r), "application/json")
             if u.path == "/api/eq":
-                e = equations(L, v, t311, p_map, num(q, "d_ab", 10.0), num(q, "r_a", 4.5), num(q, "r_b", 4.5))
+                e = equations(L, v, t311, p_map, num(q, "d_ab", 10.0), num(q, "r_a", 4.5), num(q, "r_b", 4.5),
+                              num(q, "gap_start", 85.0), num(q, "position", 84.7))
                 log(f"  eq     L={L:.1f} km  v={v:.0f} km/h  ->  GapTime {e['gap_time']:.1f} s,"
                     f" ReserveTime {e['reserve']:.1f} s, FastChance {e['fast']:.1%},"
-                    f" VideoBuffer {e['buffer_MB']:.1f} MB filled in {e['fill']:.1f} s")
+                    f" VideoBuffer {e['buffer_MB']:.1f} MB filled in {e['fill']:.1f} s,"
+                    f" StartTime {e['start']:.1f} s ({e['start_m']:.0f} m before the gap)")
                 return self.send(json.dumps(e), "application/json")
             if u.path == "/api/curve":
                 log(f"  curve  v={v:.0f} km/h  T311={t311:g} s  map={p_map:.0%}  ({len(GAPS)} gap lengths)")
@@ -573,7 +598,7 @@ footer a{color:var(--ink)}
   <div class="wrap">
     <p>Model: the Monte Carlo simulation from the paper "Gap-Aware Handover: Bridging Known Coverage Gaps Between Cellular Towers" (Appendix C). The numbers are computed by that Python code; a JavaScript copy of the same model is used only while Python loads, or if it cannot load. Speed varies about 10 km/h around the chosen value and by 5% inside the gap; 3% of cars stop for 30 to 300 s; tower B admits 95% of reservations; speed allowance 15%, margin 10 s.</p>
     <p>Timing values: handover 50 ms, re-establishment and resume 449 ms, full setup 800 ms, video 5 Mbps over a 50 Mbps link with a 15 s player buffer. The JavaScript preview can differ from the paper by about one percentage point because of random sampling.</p>
-    <p><a href="https://claude.ai/artifact/W8scAJjwMiXSgpLSYbScs9">Read the research paper</a></p>
+    <p><a href="Gap-Aware-Handover-Paper.pdf">Read the research paper</a></p>
   </div>
 </footer>
 
@@ -649,7 +674,8 @@ function makePlan(){
   const tres = L/(v*(1 - P.dl))*3600 + P.mg;
   const bpre = Math.max(P.b0, tres + P.tho);
   const fill = (bpre - P.b0)*P.r/(P.R - P.r);
-  const dPrep = Math.max(0.5, (fill + 4)*v/3600);
+  const startT = Math.max(fill + 4, 10);          /* equation 6: StartTime */
+  const dPrep = startT*v/3600;
   const dPre = dPrep + 0.4;
   const tgs = dPre/v*3600, tge = tgs + Tg, tprep = tgs - dPrep/v*3600;
   const tend = tge + 0.6/v*3600 + 4;
@@ -663,12 +689,12 @@ function makePlan(){
   if(P.b0 < Tg) evA.push([tgs + P.b0,'Video buffer empty: playback stalls', 1]);
   if(stop) evA.push([tgs + tg/2,'Car stopped for 60 s']);
   evA.push([tge, aok ? 'Left the gap: re-establishment, 449 ms' : 'Left the gap: full new setup, 800 ms', aok ? 0 : 1]);
-  const evB = [[0,'Streaming on tower A'],[tprep,`Gap map: ${L.toFixed(1)} km gap ahead`],[tprep,`Tower B reserved for ${Math.round(tres)} s (CHO)`],[tprep,`Prebuffering ${Math.round(bpre)} s of video`],[tgs,'Entered the gap: session kept in RRC_INACTIVE']];
+  const evB = [[0,'Streaming on tower A'],[tprep,`TimeToGap = StartTime = ${startT.toFixed(1)} s (${Math.round(dPrep*1000)} m): scheme starts`],[tprep,`Gap map: ${L.toFixed(1)} km gap ahead`],[tprep,`Tower B reserved for ${Math.round(tres)} s (CHO)`],[tprep,`Prebuffering ${Math.round(bpre)} s of video`],[tgs,'Entered the gap: session kept in RRC_INACTIVE']];
   if(bpre < Tg) evB.push([tgs + bpre,'Video buffer empty: playback stalls', 1]);
   if(stop) evB.push([tgs + tg/2,'Car stopped for 60 s']);
   evB.push([tge, fastOk ? 'Left the gap: CHO executed on tower B, 50 ms' : `Fallback: ${why}; resume, 449 ms`, fastOk ? 0 : 1]);
   evA.sort((a,b)=>a[0]-b[0]); evB.sort((a,b)=>a[0]-b[0]);
-  plan = {tg, Tg, stop, tres, bpre, tgs, tge, tprep, tend, aok, recA, fastOk, recB, stallA, stallB, evA, evB};
+  plan = {tg, Tg, stop, tres, bpre, startT, tgs, tge, tprep, tend, aok, recA, fastOk, recB, stallA, stallB, evA, evB};
   $('#glA').textContent = $('#glB').textContent = `Gap ${L.toFixed(1)} km`;
   $('#pT').textContent = `Time in the gap: ${tg.toFixed(1)} s`;
   $('#vdA').dataset.t = (aok ? 'Session kept' : 'Session lost') + (stallA > 0 ? `, video stalled ${stallA.toFixed(1)} s` : ', no video stall');
@@ -713,8 +739,8 @@ function laneState(k, t){
       else { txt = p.aok ? 'Connected to tower B, same session' : 'Connected to tower B, new session (old one lost)'; cls = p.aok ? '' : 'bad'; }
     }
   } else {
-    if(t < p.tprep){ txt = 'Connected to tower A, streaming'; }
-    else if(t < p.tgs){ const e = t - p.tprep; buf = Math.min(p.bpre, P.b0 + e*(P.R/P.r - 1)); txt = `Gap ahead: tower B reserved, prebuffering`; cls = 'wait'; }
+    if(t < p.tprep){ txt = `Streaming on tower A · TimeToGap ${(p.tgs - t).toFixed(1)} s, starts at ${p.startT.toFixed(1)} s`; }
+    else if(t < p.tgs){ const e = t - p.tprep; buf = Math.min(p.bpre, P.b0 + e*(P.R/P.r - 1)); txt = `TimeToGap ${(p.tgs - t).toFixed(1)} s: tower B reserved, prebuffering`; cls = 'wait'; }
     else if(t < p.tge){
       const e = t - p.tgs; buf = Math.max(0, p.bpre - e);
       txt = `No signal: session kept in RRC_INACTIVE (${e.toFixed(0)} s)`; cls = 'wait';
@@ -910,28 +936,30 @@ if(reduce){ a = 1; $('#play').textContent = 'Play'; $('#scrub').value = 1000; dr
 else { draw(0); start(); }
 
 /* ---------- equations ---------- */
-function eqJS(L, v, t311, pmap, d, ra, rb){
+function eqJS(L, v, t311, pmap, d, ra, rb, gs = 85, pos = 84.7){
   const T_HO = 0.05, T_RE = 0.449, T_SET = 0.8, DELTA = 0.15, MARGIN = 10, P_ADM = 0.95, P_STOP = 0.03, SMIN = 30, SMAX = 300, RV = 5, RL = 50, B0 = 15;
   const gap_time = L / v * 3600, delay_today = gap_time <= t311 ? T_RE : T_SET;
   const reserve = L / (v * (1 - DELTA)) * 3600 + MARGIN, spare = reserve - gap_time;
   const late = Math.min(1, Math.max(0, (SMAX - Math.max(spare, SMIN)) / (SMAX - SMIN))), in_time = 1 - P_STOP * late;
   const buffer_mb = RV * reserve, normal_mb = RV * B0;
+  const fill = Math.max(0, buffer_mb - normal_mb)/(RL - RV), GUARD = 4, MIN_START = 10;
+  const start = Math.max(fill + GUARD, MIN_START), time_to_gap = (gs - pos) / v * 3600;
   return {d_ab:d, r_a:ra, r_b:rb, gap_length:Math.max(0, d - ra - rb), L, v, t311, gap_time, handover:T_HO, reconnect:T_RE, resume:T_RE, setup:T_SET,
     session_today: gap_time <= t311, delay_today, speed_margin:DELTA, extra_margin:MARGIN, reserve, p_map:pmap, p_adm:P_ADM, in_time, fast:pmap*P_ADM*in_time,
-    video_rate:RV, link_rate:RL, normal_s:B0, buffer_mb, buffer_MB:buffer_mb/8, normal_mb, fill:Math.max(0, buffer_mb - normal_mb)/(RL - RV),
+    video_rate:RV, link_rate:RL, normal_s:B0, buffer_mb, buffer_MB:buffer_mb/8, normal_mb, fill, guard:GUARD, min_start:MIN_START, start, start_m:start*v/3.6, gap_start:gs, position:pos, time_to_gap, starts_now: time_to_gap >= 0 && time_to_gap <= start,
     stall_today: gap_time + delay_today > B0, stall_gap_aware: gap_time + T_HO > reserve};
 }
-const EQ = {d: 10, a: 4.5, b: 4.5};
+const EQ = {d: 10, a: 4.5, b: 4.5, g: 85, p: 84.7};
 async function eEq(){
-  const q = `${qs()}&d_ab=${EQ.d}&r_a=${EQ.a}&r_b=${EQ.b}`;
+  const q = `${qs()}&d_ab=${EQ.d}&r_a=${EQ.a}&r_b=${EQ.b}&gap_start=${EQ.g}&position=${EQ.p}`;
   if(ENG === 'local') return getJSON('/api/eq?' + q);
-  if(ENG === 'py') return pyJSON(`u.equations(${S.L}, ${S.v}, ${S.t311}, ${S.pmap}, ${EQ.d}, ${EQ.a}, ${EQ.b})`);
-  return eqJS(S.L, S.v, S.t311, S.pmap, EQ.d, EQ.a, EQ.b);
+  if(ENG === 'py') return pyJSON(`u.equations(${S.L}, ${S.v}, ${S.t311}, ${S.pmap}, ${EQ.d}, ${EQ.a}, ${EQ.b}, ${EQ.g}, ${EQ.p})`);
+  return eqJS(S.L, S.v, S.t311, S.pmap, EQ.d, EQ.a, EQ.b, EQ.g, EQ.p);
 }
 let seqE = 0;
 async function equations(){
   const my = ++seqE;
-  let e; try{ e = await eEq(); }catch(err){ e = eqJS(S.L, S.v, S.t311, S.pmap, EQ.d, EQ.a, EQ.b); }
+  let e; try{ e = await eEq(); }catch(err){ e = eqJS(S.L, S.v, S.t311, S.pmap, EQ.d, EQ.a, EQ.b, EQ.g, EQ.p); }
   if(my !== seqE) return;
   const f1 = x => x.toFixed(1), f2 = x => x.toFixed(2), P = x => `${(x*100).toFixed(1)}%`;
   $('#n0').textContent = `${f1(e.d_ab)} − ${f1(e.r_a)} − ${f1(e.r_b)}`;
@@ -949,8 +977,11 @@ async function equations(){
   $('#n5').textContent = `${e.video_rate} Mbps × ${f1(e.reserve)} s = ${f1(e.buffer_mb)} Mb\n(${f1(e.buffer_mb)} − ${f1(e.normal_mb)}) ÷ (${e.link_rate} − ${e.video_rate})`;
   $('#r5').innerHTML = `${f1(e.buffer_MB)} MB<small>filled in ${f1(e.fill)} s</small>`;
   $('#w5').innerHTML = `<b>Why:</b> the video plays through the gap. Normal player buffer ${e.normal_s} s: ` + (e.stall_today ? '<span class="bad">today the video stalls</span>' : 'today no stall') + '; with Gap-Aware ' + (e.stall_gap_aware ? '<span class="bad">it still stalls</span>.' : 'no stall.');
+  $('#n6').textContent = `(${f1(e.gap_start)} − ${f1(e.position)}) ÷ ${e.v} × 3600 = ${f1(e.time_to_gap)} s\nmax(${f1(e.fill)} + ${e.guard}, ${e.min_start}) = ${f1(e.start)} s`;
+  $('#r6').innerHTML = e.time_to_gap < 0 ? `Inside the gap<small>Position is past GapStart</small>` : e.starts_now ? `${f1(e.time_to_gap)} ≤ ${f1(e.start)} s<small>the scheme starts now</small>` : `${f1(e.time_to_gap)} > ${f1(e.start)} s<small>wait</small>`;
+  $('#w6').innerHTML = `<b>Why:</b> the left side is the time left to the gap, updated at every location report; the right side is the time the scheme needs: the prebuffering (FillTime, equation 5) plus ${e.guard} s, and never less than ${e.min_start} s. For this gap the scheme starts ${f1(e.start)} s, about ${Math.round(e.start_m)} m, before the gap.`;
 }
-for(const [id, k] of [['eD','d'],['eA','a'],['eB','b']]) $('#' + id).addEventListener('input', ev => { const x = parseFloat(ev.target.value); if(!isNaN(x) && x >= 0){ EQ[k] = x; equations(); } });
+for(const [id, k] of [['eD','d'],['eA','a'],['eB','b'],['eG','g'],['eP','p']]) $('#' + id).addEventListener('input', ev => { const x = parseFloat(ev.target.value); if(!isNaN(x) && x >= 0){ EQ[k] = x; equations(); } });
 $('#eUse').addEventListener('click', () => { const L = Math.round(Math.max(0, EQ.d - EQ.a - EQ.b)*10)/10; if(L < 0.1 || L > 5) return; S.L = L; $('#gL').value = L; refresh(true); $('#stage').scrollIntoView({behavior:'smooth'}); });
 function update(){ results(); computeCurve(); equations(); }
 
