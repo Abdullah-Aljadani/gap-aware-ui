@@ -598,7 +598,6 @@ footer a{color:var(--ink)}
   <div class="wrap">
     <p>Model: the Monte Carlo simulation from the paper "Gap-Aware Handover: Bridging Known Coverage Gaps Between Cellular Towers" (Appendix C). The numbers are computed by that Python code; a JavaScript copy of the same model is used only while Python loads, or if it cannot load. Speed varies about 10 km/h around the chosen value and by 5% inside the gap; 3% of cars stop for 30 to 300 s; tower B admits 95% of reservations; speed allowance 15%, margin 10 s.</p>
     <p>Timing values: handover 50 ms, re-establishment and resume 449 ms, full setup 800 ms, video 5 Mbps over a 50 Mbps link with a 15 s player buffer. The JavaScript preview can differ from the paper by about one percentage point because of random sampling.</p>
-    <p><a href="Gap-Aware-Handover-Paper.pdf">Read the research paper</a></p>
   </div>
 </footer>
 
@@ -650,7 +649,7 @@ function scene(k){
   <text x="500" y="97" text-anchor="middle" font-size="21" fill="var(--grey)">no usable cell</text>
   ${tower(180)}${tower(820)}
   <text x="180" y="22" text-anchor="middle" font-weight="700" font-size="22" fill="currentColor">Tower A</text>
-  <text x="820" y="22" text-anchor="middle" font-weight="700" font-size="22" fill="currentColor">Tower B</text>
+  <text id="tn${k}" x="820" y="22" text-anchor="middle" font-weight="700" font-size="22" fill="currentColor">Tower B</text>
   <g id="rs${k}" opacity="0"><circle cx="820" cy="50" r="14" fill="none" stroke="var(--red)" stroke-width="3" stroke-dasharray="6 4"/><text x="844" y="56" font-size="22" font-weight="700" fill="var(--red)">reserved</text></g>
   <line id="ln${k}" x1="0" y1="0" x2="0" y2="0" stroke="currentColor" stroke-width="2" stroke-dasharray="4 5"/>
   <rect x="0" y="160" width="1000" height="28" fill="var(--road)"/>
@@ -681,7 +680,8 @@ function makePlan(){
   const tend = tge + 0.6/v*3600 + 4;
   const aok = Tg <= S.t311, recA = aok ? P.tre : P.tsu;
   const fastOk = !S.wrong && Tg <= tres;
-  const why = S.wrong ? 'car left the gap at another cell' : 'reservation expired before the car arrived';
+  const X = S.wrong ? 'C' : 'B';   /* the tower the car really reaches */
+  const why = S.wrong ? 'car left the gap at tower C, not B; C fetches the context from A' : 'reservation expired before the car arrived';
   const recB = fastOk ? P.tho : P.tre;
   const stallA = Math.max(0, Tg + recA - P.b0), stallB = Math.max(0, Tg + recB - bpre);
   const evA = [[0,'Streaming on tower A'],[tgs,'Entered the gap: radio link failure, T311 started']];
@@ -694,8 +694,9 @@ function makePlan(){
   if(stop) evB.push([tgs + tg/2,'Car stopped for 60 s']);
   evB.push([tge, fastOk ? 'Left the gap: CHO executed on tower B, 50 ms' : `Fallback: ${why}; resume, 449 ms`, fastOk ? 0 : 1]);
   evA.sort((a,b)=>a[0]-b[0]); evB.sort((a,b)=>a[0]-b[0]);
-  plan = {tg, Tg, stop, tres, bpre, startT, tgs, tge, tprep, tend, aok, recA, fastOk, recB, stallA, stallB, evA, evB};
+  plan = {X, tg, Tg, stop, tres, bpre, startT, tgs, tge, tprep, tend, aok, recA, fastOk, recB, stallA, stallB, evA, evB};
   $('#glA').textContent = $('#glB').textContent = `Gap ${L.toFixed(1)} km`;
+  $('#tnA').textContent = $('#tnB').textContent = `Tower ${X}`;
   $('#pT').textContent = `Time in the gap: ${tg.toFixed(1)} s`;
   $('#vdA').dataset.t = (aok ? 'Session kept' : 'Session lost') + (stallA > 0 ? `, video stalled ${stallA.toFixed(1)} s` : ', no video stall');
   $('#vdA').dataset.bad = !aok || stallA > 0 ? '1' : '0';
@@ -735,8 +736,8 @@ function laneState(k, t){
     } else {
       const e = t - p.tge, b0 = Math.max(0, P.b0 - p.Tg);
       buf = Math.min(P.b0, b0 + Math.max(0, e - p.recA)*(P.R/P.r - 1));
-      if(e < 2){ txt = p.aok ? 'Re-establishment on tower B (449 ms)' : 'Full new connection setup on tower B (800 ms)'; cls = p.aok ? 'wait' : 'bad'; }
-      else { txt = p.aok ? 'Connected to tower B, same session' : 'Connected to tower B, new session (old one lost)'; cls = p.aok ? '' : 'bad'; }
+      if(e < 2){ txt = p.aok ? `Re-establishment on tower ${p.X} (449 ms)` : `Full new connection setup on tower ${p.X} (800 ms)`; cls = p.aok ? 'wait' : 'bad'; }
+      else { txt = p.aok ? `Connected to tower ${p.X}, same session` : `Connected to tower ${p.X}, new session (old one lost)`; cls = p.aok ? '' : 'bad'; }
     }
   } else {
     if(t < p.tprep){ txt = `Streaming on tower A · TimeToGap ${(p.tgs - t).toFixed(1)} s, starts at ${p.startT.toFixed(1)} s`; }
@@ -748,8 +749,8 @@ function laneState(k, t){
     } else {
       const e = t - p.tge, b0 = Math.max(0, p.bpre - p.Tg);
       buf = Math.min(p.bpre, b0 + Math.max(0, e - p.recB)*(P.R/P.r - 1));
-      if(e < 2){ txt = p.fastOk ? 'CHO executed on tower B (50 ms)' : 'Fallback: resume from RRC_INACTIVE (449 ms)'; cls = p.fastOk ? '' : 'wait'; }
-      else txt = 'Connected to tower B, same session';
+      if(e < 2){ txt = p.fastOk ? 'CHO executed on tower B (50 ms)' : (p.X === 'C' ? 'Fallback: resume on tower C, context fetched from A (449 ms)' : 'Fallback: resume from RRC_INACTIVE (449 ms)'); cls = p.fastOk ? '' : 'wait'; }
+      else txt = `Connected to tower ${p.X}, same session`;
     }
   }
   return {txt, cls, buf};
@@ -768,7 +769,7 @@ function draw(a){
     else { ln.setAttribute('x1', x); ln.setAttribute('y1', 112); ln.setAttribute('x2', tx); ln.setAttribute('y2', 54); }
     $('#sig' + k).setAttribute('opacity', inGap ? 0.2 : 1);
     $('#x' + k).setAttribute('opacity', inGap ? 1 : 0);
-    if(k === 'B') $('#rsB').setAttribute('opacity', t >= p.tprep && t < p.tge + 2 ? 1 : 0);
+    if(k === 'B') $('#rsB').setAttribute('opacity', p.X === 'B' && t >= p.tprep && t < p.tge + 2 ? 1 : 0);
     const st = $('#st' + k); st.textContent = s.txt; st.className = 'state' + (s.cls ? ' ' + s.cls : '');
     const bi = $('#bf' + k); bi.style.width = (s.buf/maxBuf()*100) + '%'; bi.className = s.buf === 0 ? 'bad' : '';
     $('#bv' + k).textContent = `${s.buf.toFixed(0)} s`;
